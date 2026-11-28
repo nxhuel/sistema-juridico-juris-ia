@@ -125,6 +125,32 @@ export function KnowledgeBase({ mode, isAdmin }: { mode: "public" | "admin"; isA
   );
 }
 
+/** Ver / descargar el archivo original, o abrir el enlace. Disponible para todos. */
+export function DocumentLinks({ doc }: { doc: { id: string; name: string; source_type: string; url: string | null } }) {
+  const open = (download: boolean) =>
+    api.openDocument(doc.id, doc.name, download).catch((e) => toast.error(e instanceof Error ? e.message : "No se pudo abrir"));
+  if (doc.source_type === "enlace") {
+    return doc.url ? (
+      <a href={doc.url} target="_blank" rel="noopener noreferrer" className="text-xs text-[var(--navy)] underline">
+        Abrir enlace
+      </a>
+    ) : null;
+  }
+  const viewable = /\.(pdf|txt|md)$/i.test(doc.name);
+  return (
+    <>
+      {viewable && (
+        <button onClick={() => open(false)} className="text-xs text-[var(--navy)] underline">
+          Ver
+        </button>
+      )}
+      <button onClick={() => open(true)} className="text-xs text-[var(--navy)] underline">
+        Descargar
+      </button>
+    </>
+  );
+}
+
 export function ApprovalBadge({ approval, note }: { approval?: Approval; note?: string | null }) {
   if (!approval || approval === "aprobado") return null;
   return approval === "pendiente" ? (
@@ -278,8 +304,10 @@ function FolderRow({
                       {admin && it.approval !== "aprobado" && it.proposed_by_name ? <span>· propuesto por {it.proposed_by_name}</span> : null}
                     </div>
                   </div>
+                  <div className="flex flex-wrap gap-3 sm:ml-3 shrink-0">
+                    <DocumentLinks doc={it} />
                   {admin && (
-                    <div className="flex gap-3 sm:ml-3 shrink-0">
+                    <>
                       {it.status !== "procesando" && (
                         <button
                           onClick={async () => {
@@ -301,8 +329,9 @@ function FolderRow({
                       >
                         Eliminar
                       </button>
-                    </div>
+                    </>
                   )}
+                  </div>
                 </li>
               ))}
             </ul>

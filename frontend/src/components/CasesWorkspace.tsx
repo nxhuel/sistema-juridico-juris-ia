@@ -4,6 +4,7 @@ import { LoadingIndicator } from "@/components/LoadingIndicator";
 import { AuditDialog } from "@/components/AuditDialog";
 import { ChatControls } from "@/components/ChatControls";
 import { MembersDialog } from "@/components/MembersDialog";
+import { DocumentLinks } from "@/components/KnowledgeBase";
 import { actions, effectiveFolderIds, prefsFor, useJurisia, type CaseKind } from "@/lib/jurisia-store";
 import type { ApiDocument, ApiMessage } from "@/lib/api";
 
@@ -285,6 +286,7 @@ function CaseDocsPanel({ caseId }: { caseId: string }) {
                     {d.status === "error" && d.error && <span className="truncate">: {d.error}</span>}
                   </div>
                 </div>
+                <DocumentLinks doc={d} />
                 {isOwner && d.status !== "procesando" && (
                   <button onClick={() => actions.reprocessDoc(d.id)} className="text-[11px] text-[var(--navy)] hover:underline shrink-0">
                     Reprocesar

@@ -75,6 +75,7 @@ async def store_upload(
             approval,
         ),
     ).fetchone()
+    conn.execute("INSERT INTO document_files (document_id, content) VALUES (%s, %s)", (doc_id, data))
     audit.log_event(
         conn,
         action="cargar_documento" if approval == "aprobado" else "proponer_documento",

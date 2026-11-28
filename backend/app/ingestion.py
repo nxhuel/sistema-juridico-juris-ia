@@ -160,6 +160,16 @@ def chunk_text(text: str) -> list[tuple[str | None, str]]:
 # ----------------------------------------------------------------------------
 # Procesamiento en segundo plano
 # ----------------------------------------------------------------------------
+def read_original(document_id: str, storage_path: str | None) -> bytes:
+    """Archivo original: del disco si sigue ahi (Docker) o de la base (Vercel)."""
+    if storage_path and Path(storage_path).is_file():
+        return Path(storage_path).read_bytes()
+    row = fetch_one("SELECT content FROM document_files WHERE document_id = %s", (document_id,))
+    if not row:
+        raise FileNotFoundError("El archivo original ya no está disponible. Vuelva a cargarlo.")
+    return bytes(row["content"])
+
+
 def process_document(document_id: str, actor: str) -> None:
     doc = fetch_one(
         "SELECT id, case_id, name, source_type, url, storage_path FROM documents WHERE id = %s",
@@ -176,7 +186,7 @@ def process_document(document_id: str, actor: str) -> None:
                     (title[:300], document_id),
                 )
         else:
-            data = Path(doc["storage_path"]).read_bytes()
+            data = read_original(document_id, doc["storage_path"])
             text = extract_text(data, doc["name"])
 
         pieces = chunk_text(text)

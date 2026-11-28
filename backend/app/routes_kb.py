@@ -7,12 +7,13 @@
 """
 from __future__ import annotations
 
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import audit, auth
+from . import audit, auth, ingestion
 from .auth import actor_label, admin_user, current_user
 from .common import DOC_COLS, as_uuid, schedule, store_upload
 from .db import fetch_all, fetch_one, tx
@@ -180,6 +181,69 @@ def _doc_admin_or_case(doc_id: str, u: dict) -> dict:
         if c["my_role"] != "owner" and doc["created_by_id"] != u["id"]:
             raise HTTPException(403, "Solo el creador del caso o quien subió el documento puede hacerlo.")
     return doc
+
+
+SAFE_TYPES = {
+    "pdf": "application/pdf",
+    "txt": "text/plain; charset=utf-8",
+    "md": "text/plain; charset=utf-8",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+@router.get("/documents/{doc_id}/file")
+def document_file(doc_id: str, download: bool = False, u: dict = Depends(current_user)):
+    """Ver o descargar el archivo original.
+
+    - Base de conocimiento: cualquier usuario (invitados incluidos) si el documento y su
+      carpeta estan aprobados; lo pendiente o rechazado solo lo ve quien lo propuso o un admin.
+    - Documentos de un caso: solo el dueno y los miembros del caso.
+    """
+    doc = fetch_one(
+        """
+        SELECT d.id, d.scope, d.name, d.source_type, d.url, d.mime_type, d.storage_path, d.case_id,
+               d.approval, d.created_by_id, f.approval AS folder_approval, f.deleted_at AS folder_deleted
+        FROM documents d LEFT JOIN kb_folders f ON f.id = d.folder_id
+        WHERE d.id = %s AND d.deleted_at IS NULL
+        """,
+        (as_uuid(doc_id),),
+    )
+    if not doc:
+        raise HTTPException(404, "Documento no encontrado")
+    if doc["scope"] == "kb":
+        public = doc["approval"] == "aprobado" and doc["folder_approval"] == "aprobado" and doc["folder_deleted"] is None
+        if not (public or u["role"] == "admin" or doc["created_by_id"] == u["id"]):
+            raise HTTPException(404, "Documento no encontrado")
+    else:
+        case_document_access(doc_id, u)  # 404 si no es miembro del caso
+    if doc["source_type"] == "enlace":
+        raise HTTPException(400, "Es un enlace: ábralo directamente desde su dirección web.")
+    try:
+        data = ingestion.read_original(str(doc["id"]), doc["storage_path"])
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from None
+    if doc["scope"] == "case":
+        audit.log_event(None, action="descargar_documento" if download else "ver_documento", entity="document",
+                        entity_id=doc["id"], case_id=doc["case_id"], actor=actor_label(u), actor_id=u["id"],
+                        payload={"nombre": doc["name"]})
+    # El tipo se decide por la extension (lista cerrada), nunca por lo que declaro quien subio
+    # el archivo: asi un archivo no puede hacerse pasar por una pagina web.
+    ext = doc["name"].rsplit(".", 1)[-1].lower() if "." in doc["name"] else ""
+    media = SAFE_TYPES.get(ext, "application/octet-stream")
+    inline_ok = ext in ("pdf", "txt", "md")
+    ascii_name = doc["name"].encode("ascii", "ignore").decode() or "documento"
+    disposition = "inline" if (inline_ok and not download) else "attachment"
+    return Response(
+        content=data,
+        media_type=media,
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(doc["name"])}',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.delete("/documents/{doc_id}")

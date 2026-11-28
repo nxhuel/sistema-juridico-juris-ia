@@ -300,6 +300,46 @@ export const api = {
     ),
 
   audit: (id: string) => request<CaseAudit>("GET", `/cases/${id}/audit`),
+  /**
+   * Abre (o descarga) el archivo original de un documento. Se pide con el token y se
+   * muestra como blob; solo PDF y texto se abren en pestaña, el resto se descarga.
+   */
+  async openDocument(id: string, name: string, download = false) {
+    const win = download ? null : window.open("", "_blank");
+    if (win) win.opener = null;
+    try {
+      const path = `/documents/${id}/file${download ? "?download=true" : ""}`;
+      let res = await rawRequest("GET", path);
+      if (res.status === 401 && (await refreshSession())) res = await rawRequest("GET", path);
+      if (!res.ok) {
+        let msg = "No se pudo abrir el documento";
+        try {
+          msg = (await res.json()).detail ?? msg;
+        } catch {
+          /* sin detalle */
+        }
+        throw new ApiError(res.status, msg);
+      }
+      const type = (res.headers.get("content-type") ?? "").split(";")[0].trim();
+      const viewable = type === "application/pdf" ? type : type === "text/plain" ? "text/plain;charset=utf-8" : null;
+      const blob = new Blob([await res.arrayBuffer()], { type: viewable ?? "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      if (win && viewable) {
+        win.location.href = url;
+      } else {
+        win?.close();
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      win?.close();
+      throw e;
+    }
+  },
+
   /** Descarga el ticket con el token (un enlace directo no llevaria la autorizacion). */
   async downloadTicket(id: string, filename: string) {
     let res = await rawRequest("GET", `/cases/${id}/audit/export`);
