@@ -73,5 +73,14 @@ class Settings:
 
 settings = Settings()
 
+# HuggingFace (descarga del modelo de embeddings) escribe su cache en ~/.cache, que en
+# Vercel es de solo lectura: se redirige todo a la carpeta de cache del modelo.
+os.environ.setdefault("HF_HOME", os.path.join(settings.embedding_cache_dir, "hf"))
+os.environ.setdefault("HF_XET_CACHE", os.path.join(settings.embedding_cache_dir, "xet"))
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+if ON_VERCEL:
+    # descarga HTTP clasica: evita el cliente xet (binario nativo con cache propia)
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+
 if not re.fullmatch(r"[a-z_][a-z0-9_]*", settings.db_schema):
     raise RuntimeError("DB_SCHEMA invalido: solo minusculas, numeros y _")

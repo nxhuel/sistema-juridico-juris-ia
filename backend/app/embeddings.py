@@ -6,6 +6,7 @@ buen rendimiento en espanol). Los vectores se guardan en PostgreSQL (pgvector).
 from __future__ import annotations
 
 import logging
+import os
 import threading
 
 from .config import settings
@@ -23,12 +24,31 @@ def _get_model():
                 from fastembed import TextEmbedding
 
                 log.info("Cargando modelo de embeddings %s ...", settings.embedding_model)
-                _model = TextEmbedding(
-                    model_name=settings.embedding_model,
-                    cache_dir=settings.embedding_cache_dir,
-                )
+                os.makedirs(settings.embedding_cache_dir, exist_ok=True)
+                try:
+                    _model = TextEmbedding(
+                        model_name=settings.embedding_model,
+                        cache_dir=settings.embedding_cache_dir,
+                    )
+                except Exception as exc:
+                    raise RuntimeError(f"{exc} Causa: {_diagnose()}") from exc
                 log.info("Modelo de embeddings listo")
     return _model
+
+
+def _diagnose() -> str:
+    """Intenta bajar un archivo chico del modelo para mostrar el error real."""
+    try:
+        from huggingface_hub import hf_hub_download
+
+        hf_hub_download(
+            "qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q",
+            "config.json",
+            cache_dir=settings.embedding_cache_dir,
+        )
+        return "la descarga de prueba funciona; revisar espacio en disco o tiempo de descarga"
+    except Exception as exc:  # noqa: BLE001
+        return f"{exc.__class__.__name__}: {str(exc)[:300]}"
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
