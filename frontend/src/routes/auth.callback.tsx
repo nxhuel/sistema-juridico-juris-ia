@@ -27,7 +27,7 @@ function CallbackPage() {
       .googleExchange(code)
       .then((s) => {
         setSession(s);
-        void navigate({ to: "/" });
+        void navigate({ to: "/chat" });
       })
       .catch((e) => setError(e instanceof Error ? e.message : "No se pudo ingresar con Google"));
   }, [navigate]);

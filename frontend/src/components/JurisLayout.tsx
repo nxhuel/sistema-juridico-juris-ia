@@ -47,17 +47,17 @@ export function JurisLayout({ children, scroll = false }: { children: ReactNode;
 
       <header className="bg-white border-b-[3px] border-[var(--gold)]">
         <div className="px-4 sm:px-8 pt-3 sm:py-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-          <div>
+          <Link to="/" title="Ir a la página principal">
             <div className="font-black text-[var(--navy)] text-2xl sm:text-3xl leading-none" style={{ fontFamily: "var(--font-serif)", letterSpacing: "-0.01em" }}>
               JurisIA
             </div>
             <div className="hidden sm:block text-xs text-[var(--navy)]/70 mt-1 tracking-wide" style={{ fontFamily: "var(--font-sans)" }}>
               Asistente Legal con Inteligencia Artificial
             </div>
-          </div>
+          </Link>
           <div className="contents sm:flex sm:items-end sm:gap-10">
             <nav className="order-3 w-full sm:order-none sm:w-auto flex items-end gap-4 sm:gap-5 lg:gap-8">
-              <NavLink to="/" active={pathname === "/"} short="Individual">Chat individual</NavLink>
+              <NavLink to="/chat" active={pathname === "/chat"} short="Individual">Chat individual</NavLink>
               <NavLink to="/grupos" active={pathname.startsWith("/grupos")} short="Grupal">Chat grupal</NavLink>
               <NavLink to="/base-conocimiento" active={pathname.startsWith("/base-conocimiento")} short="Base legal">
                 Base de Conocimiento

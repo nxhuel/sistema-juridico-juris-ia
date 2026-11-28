@@ -28,7 +28,7 @@ function AdminPage() {
             <p className="text-lg text-[var(--navy)]" style={{ fontFamily: "var(--font-serif)" }}>
               Esta sección es solo para administradores.
             </p>
-            <Link to="/" className="text-sm underline text-[var(--navy)]">
+            <Link to="/chat" className="text-sm underline text-[var(--navy)]">
               Volver al chat
             </Link>
           </div>

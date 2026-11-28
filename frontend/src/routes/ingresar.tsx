@@ -35,12 +35,12 @@ function LoginPage() {
 
   // ya logueado con cuenta: no tiene sentido esta pantalla
   useEffect(() => {
-    if (session && !isGuest) void navigate({ to: "/" });
+    if (session && !isGuest) void navigate({ to: "/chat" });
   }, [session, isGuest, navigate]);
 
   const done = (s: Awaited<ReturnType<typeof api.login>>) => {
     setSession(s);
-    void navigate({ to: "/" });
+    void navigate({ to: "/chat" });
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -163,7 +163,7 @@ function LoginPage() {
       )}
       {isGuest && (
         <div className="mt-6 text-center">
-          <Link to="/" className="text-sm text-[var(--navy)] underline">
+          <Link to="/chat" className="text-sm text-[var(--navy)] underline">
             Seguir como invitado
           </Link>
         </div>

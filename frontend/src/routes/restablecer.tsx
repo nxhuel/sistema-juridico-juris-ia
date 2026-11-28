@@ -34,7 +34,7 @@ function ResetPage() {
     setError(null);
     try {
       setSession(await api.reset(token, password));
-      void navigate({ to: "/" });
+      void navigate({ to: "/chat" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo cambiar la contraseña");
     } finally {
