@@ -179,7 +179,7 @@ function Landing() {
           </ul>
         </div>
         <a
-          href="https://unsplash.com/photos/gray-pillars-Vq__yk6faOI"
+          href="https://images.unsplash.com/photo-1436450412740-6b988f486c6b?q=80&w=1170&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=NHwxMjA3fDA%3D"
           target="_blank"
           rel="noreferrer"
           className="absolute bottom-2 right-3 text-[10px] text-white/50 hover:text-white/80"
