@@ -33,6 +33,7 @@ def conninfo() -> str:
         user=settings.db_user,
         password=settings.db_password,
         application_name="jurisia-backend",
+        sslmode=settings.db_sslmode,
         options=f"-c search_path={settings.db_schema},public",
     )
 

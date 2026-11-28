@@ -5,6 +5,7 @@ import hashlib
 import logging
 import re
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -24,29 +25,72 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("jurisia")
 
 
-@asynccontextmanager
-async def lifespan(_: FastAPI):
-    db.run_migrations()
-    db.open_pool()
-    Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
-    # documentos que quedaron a medio procesar por un reinicio
+_startup = {"ok": False, "error": None, "last_try": 0.0}
+_startup_lock = threading.Lock()
+
+
+def _init_backend() -> bool:
+    """Migraciones + pool. Si falla no tira abajo la app: guarda el error y reintenta."""
+    with _startup_lock:
+        if _startup["ok"]:
+            return True
+        _startup["last_try"] = time.time()
+        try:
+            Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
+            db.run_migrations()
+            db.open_pool()
+        except Exception as exc:  # noqa: BLE001
+            log.exception("No se pudo inicializar el backend")
+            _startup["error"] = f"{exc.__class__.__name__}: {exc}"[:600]
+            return False
+        _startup.update(ok=True, error=None)
+
     pending = fetch_all("SELECT id FROM documents WHERE status = 'procesando' AND deleted_at IS NULL")
 
     def _boot():
-        embeddings.warmup()
+        if not settings.process_inline:
+            embeddings.warmup()
         openrouter.refresh_models(force=True)
-        for d in pending:
-            ingestion.process_document(str(d["id"]), "sistema")
+        if not settings.process_inline:
+            for d in pending:
+                ingestion.process_document(str(d["id"]), "sistema")
 
     threading.Thread(target=_boot, daemon=True).start()
+    return True
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    _init_backend()
     yield
-    db.close_pool()
+    if _startup["ok"]:
+        db.close_pool()
 
 
 app = FastAPI(title="JurisIA API", version="1.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_backend(request, call_next):
+    """Si la base no esta disponible responde 503 con el motivo (con CORS) en vez de caerse."""
+    if not _startup["ok"] and request.method != "OPTIONS":
+        if time.time() - _startup["last_try"] > 20:
+            from starlette.concurrency import run_in_threadpool
+
+            await run_in_threadpool(_init_backend)
+        if not _startup["ok"]:
+            return JSONResponse(
+                {"ok": False, "detail": f"El backend no pudo conectarse a la base de datos: {_startup['error']}"},
+                status_code=503,
+            )
+    return await call_next(request)
+
+
+# CORS se agrega al final para que envuelva tambien las respuestas de error
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_origin_regex=settings.cors_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -128,6 +172,14 @@ async def _store_upload(
                  "carpeta_id": owner_id if scope == "kb" else None},
     )
     return row
+
+
+def _schedule(bg: BackgroundTasks, doc_id: str, user: str) -> None:
+    """Procesa el documento en segundo plano (Docker) o dentro del request (Vercel)."""
+    if settings.process_inline:
+        ingestion.process_document(doc_id, user)
+    else:
+        bg.add_task(ingestion.process_document, doc_id, user)
 
 
 DOC_COLS = "id, name, status, selected, created_at, sha256, size_bytes, source_type, url, error, n_chunks"
@@ -234,7 +286,9 @@ async def upload_case_documents(
         for f in files:
             rows.append(await _store_upload(f, scope="case", owner_id=str(c["id"]), user=user, conn=conn))
     for r in rows:
-        bg.add_task(ingestion.process_document, str(r["id"]), user)
+        _schedule(bg, str(r["id"]), user)
+    if settings.process_inline:
+        rows = fetch_all(f"SELECT {DOC_COLS} FROM documents WHERE id = ANY(%s::uuid[])", ([str(r["id"]) for r in rows],))
     return rows
 
 
@@ -291,7 +345,7 @@ def reprocess_document(doc_id: str, bg: BackgroundTasks, user: str = Depends(act
             raise HTTPException(409, "El documento no existe o ya se esta procesando")
         audit.log_event(conn, action="reprocesar", entity="document", entity_id=row["id"],
                         case_id=row["case_id"], actor=user, payload={"nombre": row["name"]})
-    bg.add_task(ingestion.process_document, str(row["id"]), user)
+    _schedule(bg, str(row["id"]), user)
     return {"ok": True}
 
 
@@ -484,7 +538,9 @@ async def upload_kb_documents(
         for up in files:
             rows.append(await _store_upload(up, scope="kb", owner_id=str(f["id"]), user=user, conn=conn))
     for r in rows:
-        bg.add_task(ingestion.process_document, str(r["id"]), user)
+        _schedule(bg, str(r["id"]), user)
+    if settings.process_inline:
+        rows = fetch_all(f"SELECT {DOC_COLS} FROM documents WHERE id = ANY(%s::uuid[])", ([str(r["id"]) for r in rows],))
     return rows
 
 
@@ -504,7 +560,7 @@ def add_link(folder_id: str, body: LinkIn, bg: BackgroundTasks, user: str = Depe
         ).fetchone()
         audit.log_event(conn, action="cargar_enlace", entity="document", entity_id=row["id"], actor=user,
                         payload={"url": url, "carpeta": f["name"]})
-    bg.add_task(ingestion.process_document, str(row["id"]), user)
+    _schedule(bg, str(row["id"]), user)
     return row
 
 

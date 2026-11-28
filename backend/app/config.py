@@ -11,6 +11,9 @@ def _list(name: str) -> list[str]:
     return [x.strip() for x in _env(name).split(",") if x.strip()]
 
 
+ON_VERCEL = bool(os.getenv("VERCEL"))  # Vercel define VERCEL=1
+
+
 class Settings:
     # --- PostgreSQL -----------------------------------------------------------
     db_host = _env("DB_HOST", "localhost")
@@ -19,6 +22,7 @@ class Settings:
     db_user = _env("DB_USER", "postgres_admin")
     db_password = _env("DB_PASSWORD", "")
     db_schema = _env("DB_SCHEMA", "jurisia")
+    db_sslmode = _env("DB_SSLMODE", "prefer")  # Neon/Supabase: require
     db_pool_min = int(_env("DB_POOL_MIN", "1"))
     db_pool_max = int(_env("DB_POOL_MAX", "10"))
 
@@ -34,23 +38,27 @@ class Settings:
     models_refresh_hours = float(_env("OPENROUTER_MODELS_REFRESH_HOURS", "6"))
     llm_timeout_s = float(_env("LLM_TIMEOUT_SECONDS", "90"))
     llm_max_attempts = int(_env("LLM_MAX_ATTEMPTS", "8"))
-    llm_temperature = float(_env("LLM_TEMPERATURE", "0"))
+    llm_temperature = float(_env("LLM_TEMPERATURE", "0.2"))
 
     # --- Embeddings (locales, gratis, dentro del contenedor) -----------------
     embedding_model = _env("EMBEDDING_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
     embedding_dim = 384  # fijo: coincide con la columna vector(384) de chunks
-    embedding_cache_dir = _env("EMBEDDING_CACHE_DIR", "/models")
+    embedding_cache_dir = _env("EMBEDDING_CACHE_DIR", "/tmp/models" if ON_VERCEL else "/models")
 
     # --- Archivos -------------------------------------------------------------
-    upload_dir = _env("UPLOAD_DIR", "/data/uploads")
+    upload_dir = _env("UPLOAD_DIR", "/tmp/uploads" if ON_VERCEL else "/data/uploads")
     max_upload_mb = int(_env("MAX_UPLOAD_MB", "40"))
+    # En serverless (Vercel) no hay trabajo despues de responder: procesar dentro del request
+    process_inline = _env("PROCESS_INLINE", "true" if ON_VERCEL else "false").lower() in ("1", "true", "si", "yes")
 
     # --- Recuperacion ---------------------------------------------------------
     top_k_case = int(_env("TOP_K_CASE", "6"))
     top_k_kb = int(_env("TOP_K_KB", "8"))
     top_k_relation = int(_env("TOP_K_RELATION", "5"))
 
-    cors_origins = _list("CORS_ORIGINS") or ["http://localhost:8080", "http://localhost:5173"]
+    cors_origins = [o.rstrip("/") for o in _list("CORS_ORIGINS")] or ["http://localhost:8080", "http://localhost:5173"]
+    # opcional, ej: https://.*\.vercel\.app  (acepta previews de Vercel)
+    cors_origin_regex = _env("CORS_ORIGIN_REGEX") or None
 
 
 settings = Settings()
