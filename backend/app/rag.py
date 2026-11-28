@@ -76,6 +76,8 @@ def answer(
     *,
     case_id: str,
     actor: str,
+    user_id: str | None = None,
+    author: str | None = None,
     question: str,
     model: str | None,
     folder_ids: list[str],
@@ -91,7 +93,7 @@ def answer(
     )
     folders = (
         fetch_all(
-            "SELECT id, name FROM kb_folders WHERE deleted_at IS NULL AND id = ANY(%s::uuid[])",
+            "SELECT id, name FROM kb_folders WHERE deleted_at IS NULL AND approval = 'aprobado' AND id = ANY(%s::uuid[])",
             (folder_ids,),
         )
         if folder_ids
@@ -108,10 +110,10 @@ def answer(
     with tx() as conn:
         user_msg = conn.execute(
             """
-            INSERT INTO messages (case_id, role, content, created_by, meta)
-            VALUES (%s, 'user', %s, %s, %s) RETURNING id, created_at
+            INSERT INTO messages (case_id, role, content, created_by, meta, user_id)
+            VALUES (%s, 'user', %s, %s, %s, %s) RETURNING id, created_at
             """,
-            (case_id, question, actor, jsonb(query_meta)),
+            (case_id, question, author or actor, jsonb(query_meta), user_id),
         ).fetchone()
         conn.execute("UPDATE cases SET updated_at = now() WHERE id = %s", (case_id,))
         log_event(
@@ -121,6 +123,7 @@ def answer(
             entity_id=user_msg["id"],
             case_id=case_id,
             actor=actor,
+            actor_id=user_id,
             payload={**query_meta, "texto": question, "sha256": _sha(question)},
         )
 
@@ -244,7 +247,7 @@ def answer(
             "role": "user",
             "content": question,
             "created_at": user_msg["created_at"].isoformat(),
-            "created_by": actor,
+            "created_by": author or actor,
             "meta": query_meta,
         },
         "assistant_message": {
@@ -283,9 +286,10 @@ def _apply_relations(case_id, question, qvec, folder_ids, primary_kb, model, add
         SELECT r.id, r.relation_type, r.criterion, r.source_folder_id, r.target_folder_id,
                s.name AS source_name, t.name AS target_name
         FROM law_relations r
-        JOIN kb_folders s ON s.id = r.source_folder_id AND s.deleted_at IS NULL
-        JOIN kb_folders t ON t.id = r.target_folder_id AND t.deleted_at IS NULL
-        WHERE r.active AND r.deleted_at IS NULL AND r.source_folder_id = ANY(%s::uuid[])
+        JOIN kb_folders s ON s.id = r.source_folder_id AND s.deleted_at IS NULL AND s.approval = 'aprobado'
+        JOIN kb_folders t ON t.id = r.target_folder_id AND t.deleted_at IS NULL AND t.approval = 'aprobado'
+        WHERE r.active AND r.deleted_at IS NULL AND r.approval = 'aprobado'
+          AND r.source_folder_id = ANY(%s::uuid[])
         ORDER BY r.relation_type, s.name
         """,
         (folder_ids,),

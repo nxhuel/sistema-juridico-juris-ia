@@ -66,6 +66,27 @@ class Settings:
     top_k_kb = int(_env("TOP_K_KB", "8"))
     top_k_relation = int(_env("TOP_K_RELATION", "5"))
 
+    # --- Autenticacion ---------------------------------------------------------
+    jwt_secret = _env("JWT_SECRET")
+    access_ttl_min = int(_env("ACCESS_TOKEN_MINUTES", "30"))
+    refresh_ttl_days = int(_env("REFRESH_TOKEN_DAYS", "30"))
+    admin_emails = [e.lower() for e in _list("ADMIN_EMAILS")]
+    frontend_url = _env("FRONTEND_URL", "http://localhost:8080").rstrip("/")
+    # URL publica del backend (para el redirect de Google). En Docker el frontend
+    # hace de proxy, asi que coincide con FRONTEND_URL.
+    backend_public_url = _env("BACKEND_PUBLIC_URL", "").rstrip("/")
+    google_client_id = _env("GOOGLE_CLIENT_ID")
+    google_client_secret = _env("GOOGLE_CLIENT_SECRET")
+    reset_token_minutes = int(_env("RESET_TOKEN_MINUTES", "30"))
+
+    # --- Email (recuperacion de contrasena) ------------------------------------
+    smtp_host = _env("SMTP_HOST")
+    smtp_port = int(_env("SMTP_PORT", "587"))
+    smtp_user = _env("SMTP_USER")
+    smtp_password = _env("SMTP_PASSWORD")
+    smtp_from = _env("SMTP_FROM") or _env("SMTP_USER")
+    smtp_security = _env("SMTP_SECURITY", "starttls").lower()  # starttls | ssl | none
+
     cors_origins = [o.rstrip("/") for o in _list("CORS_ORIGINS")] or ["http://localhost:8080", "http://localhost:5173"]
     # opcional, ej: https://.*\.vercel\.app  (acepta previews de Vercel)
     cors_origin_regex = _env("CORS_ORIGIN_REGEX") or None
@@ -84,3 +105,6 @@ if ON_VERCEL:
 
 if not re.fullmatch(r"[a-z_][a-z0-9_]*", settings.db_schema):
     raise RuntimeError("DB_SCHEMA invalido: solo minusculas, numeros y _")
+
+if not settings.backend_public_url:
+    settings.backend_public_url = settings.frontend_url

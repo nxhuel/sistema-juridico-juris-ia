@@ -1,5 +1,5 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { actions, effectiveFolderIds, prefsFor, useJurisia } from "@/lib/jurisia-store";
+import { actions, effectiveFolderIds, prefsFor, usableFolders, useJurisia } from "@/lib/jurisia-store";
 
 function waitLabel(seconds: number) {
   if (seconds <= 0) return "";
@@ -13,6 +13,7 @@ export function ChatControls({ caseId }: { caseId: string }) {
   const s = useJurisia();
   const prefs = prefsFor(caseId);
   const folderIds = effectiveFolderIds(s, caseId);
+  const folders = usableFolders(s);
   const anyAvailable = s.models.some((m) => m.available);
   const selectedModel = s.models.find((m) => m.id === prefs.model);
   const modelValue = selectedModel && selectedModel.available ? prefs.model : "auto";
@@ -32,7 +33,7 @@ export function ChatControls({ caseId }: { caseId: string }) {
           className="flex-1 min-w-0 sm:flex-none sm:max-w-[280px] px-2 py-1.5 border border-[var(--border)] rounded-md bg-white text-xs"
         >
           <option value="auto">
-            Automático (rota entre gratuitos){anyAvailable ? "" : " — todos en espera"}
+            Automático {anyAvailable ? "" : " — todos en espera"}
           </option>
           {s.models.map((m) => (
             <option key={m.id} value={m.id} disabled={!m.available} title={m.last_error ?? undefined}>
@@ -49,13 +50,13 @@ export function ChatControls({ caseId }: { caseId: string }) {
       <Popover>
         <PopoverTrigger asChild>
           <button className="px-2 py-1.5 border border-[var(--border)] rounded-md bg-white hover:bg-[var(--celeste-soft)]">
-            <span className="font-semibold">Normativa:</span> {folderIds.length} de {s.folders.length} carpeta(s)
+            <span className="font-semibold">Normativa:</span> {folderIds.length} de {folders.length} carpeta(s)
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[min(340px,calc(100vw-2rem))] p-3">
           <p className="text-xs font-semibold text-[var(--navy)] mb-2">Carpetas de la Base de Conocimiento a consultar</p>
           <div className="max-h-64 overflow-y-auto space-y-1">
-            {s.folders.map((f) => {
+            {folders.map((f) => {
               const ready = f.documents.filter((d) => d.status === "listo").length;
               return (
                 <label key={f.id} className="flex items-start gap-2 text-xs py-1 cursor-pointer">
@@ -74,7 +75,7 @@ export function ChatControls({ caseId }: { caseId: string }) {
             })}
           </div>
           <div className="flex gap-2 mt-3">
-            <button className="text-xs underline" onClick={() => actions.setPrefs(caseId, { folderIds: s.folders.map((f) => f.id) })}>
+            <button className="text-xs underline" onClick={() => actions.setPrefs(caseId, { folderIds: folders.map((f) => f.id) })}>
               Todas
             </button>
             <button className="text-xs underline" onClick={() => actions.setPrefs(caseId, { folderIds: [] })}>

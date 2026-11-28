@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
+  ApiError,
   api,
   type ApiCase,
   type ApiDocument,
@@ -12,13 +13,17 @@ import {
   type ApiModel,
   type ApiRelation,
 } from "./api";
+import { getSession, onUserChange } from "./session";
+
+export type CaseKind = "individual" | "grupal";
 
 export type ChatPrefs = { model: string; folderIds: string[] | null; relate: boolean };
 
 type State = {
   cases: ApiCase[];
   casesLoaded: boolean;
-  activeCaseId: string | null;
+  activeCaseId: string | null; // caso abierto en la vista actual
+  activeByKind: Record<CaseKind, string | null>;
   docs: Record<string, ApiDocument[]>;
   messages: Record<string, ApiMessage[]>;
   folders: ApiFolder[];
@@ -31,13 +36,13 @@ type State = {
   backendDown: boolean;
 };
 
-const PREFS_KEY = "jurisia-prefs-v2";
-const ACTIVE_KEY = "jurisia-active-case";
+const prefsKey = () => `jurisia-prefs-v3-${getSession()?.user.id ?? "anon"}`;
 
 const initialState: State = {
   cases: [],
   casesLoaded: false,
   activeCaseId: null,
+  activeByKind: { individual: null, grupal: null },
   docs: {},
   messages: {},
   folders: [],
@@ -60,11 +65,24 @@ function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs));
-    if (state.activeCaseId) localStorage.setItem(ACTIVE_KEY, state.activeCaseId);
+    localStorage.setItem(prefsKey(), JSON.stringify({ prefs: state.prefs, activeByKind: state.activeByKind }));
   } catch {
     /* sin almacenamiento */
   }
+}
+
+/** El caso ya no es accesible (lo quitaron del grupo o se elimino). */
+function lostAccess(caseId: string) {
+  const c = state.cases.find((x) => x.id === caseId);
+  if (!c) return;
+  const cases = state.cases.filter((x) => x.id !== caseId);
+  const next = cases.find((x) => x.kind === c.kind)?.id ?? null;
+  set((s) => ({
+    cases,
+    activeByKind: { ...s.activeByKind, [c.kind]: s.activeByKind[c.kind] === caseId ? next : s.activeByKind[c.kind] },
+    activeCaseId: s.activeCaseId === caseId ? next : s.activeCaseId,
+  }));
+  toast.info(`Ya no tiene acceso a "${c.name}".`);
 }
 
 function fail(err: unknown, fallback = "Ocurrió un error") {
@@ -77,12 +95,16 @@ function fail(err: unknown, fallback = "Ocurrió un error") {
 // Arranque y sondeo periodico
 // ---------------------------------------------------------------------------
 let started = false;
+let timersStarted = false;
 function start() {
-  if (started || typeof window === "undefined") return;
+  if (started || typeof window === "undefined" || !getSession()) return;
   started = true;
   try {
-    const raw = localStorage.getItem(PREFS_KEY);
-    if (raw) state = { ...state, prefs: JSON.parse(raw) };
+    const raw = localStorage.getItem(prefsKey());
+    if (raw) {
+      const saved = JSON.parse(raw);
+      state = { ...state, prefs: saved.prefs ?? {}, activeByKind: saved.activeByKind ?? state.activeByKind };
+    }
   } catch {
     /* ignorar */
   }
@@ -90,17 +112,39 @@ function start() {
   void actions.loadFolders();
   void actions.loadRelations();
   void actions.loadModels();
+  if (timersStarted) return;
+  timersStarted = true;
 
   // documentos en proceso: refrescar estado cada 2,5 s
   setInterval(() => {
+    if (!getSession()) return;
     const id = state.activeCaseId;
     if (id && state.docs[id]?.some((d) => d.status === "procesando")) void actions.loadDocs(id);
     if (state.folders.some((f) => f.documents.some((d) => d.status === "procesando")))
       void actions.loadFolders();
   }, 2500);
   // disponibilidad de modelos gratuitos
-  setInterval(() => void actions.loadModels(), 30000);
+  setInterval(() => getSession() && void actions.loadModels(), 30000);
+  // chats grupales: mensajes y documentos de los otros miembros
+  setInterval(() => {
+    const id = state.activeCaseId;
+    const c = state.cases.find((x) => x.id === id);
+    if (!getSession() || !id || c?.kind !== "grupal" || state.respondingCaseIds.includes(id)) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    void actions.loadMessages(id, true);
+    void actions.loadDocs(id, true);
+  }, 6000);
+  // lista de casos (nuevas invitaciones)
+  setInterval(() => getSession() && !document.hidden && void actions.loadCases(), 30000);
 }
+
+// Al cambiar de usuario se descarta todo lo cargado: nada de una cuenta queda visible en otra
+onUserChange(() => {
+  started = false;
+  state = initialState;
+  listeners.forEach((l) => l());
+  start();
+});
 
 export const getJurisiaSnapshot = () => state;
 
@@ -122,12 +166,19 @@ export function prefsFor(caseId: string): ChatPrefs {
   return state.prefs[caseId] ?? { model: "auto", folderIds: null, relate: false };
 }
 
+/** Carpetas aprobadas (las propuestas pendientes no se consultan). */
+export function usableFolders(s: State) {
+  return s.folders.filter((f) => f.approval === "aprobado");
+}
+
 /** Carpetas efectivas: si el usuario no eligio, se usan las que tienen documentos listos. */
 export function effectiveFolderIds(s: State, caseId: string): string[] {
   const p = s.prefs[caseId];
-  const alive = new Set(s.folders.map((f) => f.id));
+  const alive = new Set(usableFolders(s).map((f) => f.id));
   if (p?.folderIds) return p.folderIds.filter((id) => alive.has(id));
-  return s.folders.filter((f) => f.documents.some((d) => d.status === "listo")).map((f) => f.id);
+  return usableFolders(s)
+    .filter((f) => f.documents.some((d) => d.status === "listo" && d.approval !== "pendiente" && d.approval !== "rechazado"))
+    .map((f) => f.id);
 }
 
 // ---------------------------------------------------------------------------
@@ -137,25 +188,30 @@ export const actions = {
   async loadCases() {
     try {
       const cases = await api.listCases();
-      let active = state.activeCaseId;
-      if (!active) {
-        try {
-          active = localStorage.getItem(ACTIVE_KEY);
-        } catch {
-          active = null;
-        }
-      }
-      if (!cases.some((c) => c.id === active)) active = cases[0]?.id ?? null;
-      set({ cases, casesLoaded: true, backendDown: false, activeCaseId: active });
-      if (active) void actions.openCase(active);
+      const fix = (kind: CaseKind) => {
+        const id = state.activeByKind[kind];
+        return cases.some((c) => c.id === id && c.kind === kind) ? id : (cases.find((c) => c.kind === kind)?.id ?? null);
+      };
+      set({ cases, casesLoaded: true, backendDown: false, activeByKind: { individual: fix("individual"), grupal: fix("grupal") } });
     } catch (e) {
       set({ casesLoaded: true });
       fail(e, "No se pudo conectar con el backend");
     }
   },
 
-  async openCase(id: string) {
+  /** Activa la vista (individual o grupal) y abre su ultimo caso. */
+  async enterView(kind: CaseKind) {
+    set({ activeCaseId: state.activeByKind[kind] });
+    await actions.loadCases(); // trae invitaciones nuevas a chats grupales
+    const id = state.activeByKind[kind];
     set({ activeCaseId: id });
+    if (id) await Promise.all([actions.loadDocs(id), actions.loadMessages(id)]);
+  },
+
+  async openCase(id: string) {
+    const c = state.cases.find((x) => x.id === id);
+    const kind: CaseKind = c?.kind ?? "individual";
+    set((s) => ({ activeCaseId: id, activeByKind: { ...s.activeByKind, [kind]: id } }));
     savePrefs();
     await Promise.all([actions.loadDocs(id), actions.loadMessages(id)]);
   },
@@ -164,7 +220,7 @@ export const actions = {
     void actions.openCase(id);
   },
 
-  async loadDocs(caseId: string) {
+  async loadDocs(caseId: string, silent = false) {
     try {
       const docs = await api.caseDocuments(caseId);
       set((s) => ({
@@ -172,22 +228,24 @@ export const actions = {
         cases: s.cases.map((c) => (c.id === caseId ? { ...c, doc_count: docs.length } : c)),
       }));
     } catch (e) {
-      fail(e);
+      if (e instanceof ApiError && e.status === 404) return lostAccess(caseId);
+      if (!silent) fail(e);
     }
   },
 
-  async loadMessages(caseId: string) {
+  async loadMessages(caseId: string, silent = false) {
     try {
       const messages = await api.messages(caseId);
       set((s) => ({ messages: { ...s.messages, [caseId]: messages } }));
     } catch (e) {
-      fail(e);
+      if (e instanceof ApiError && e.status === 404) return lostAccess(caseId);
+      if (!silent) fail(e);
     }
   },
 
-  async createCase(name: string) {
+  async createCase(name: string, kind: CaseKind = "individual") {
     try {
-      const c = await api.createCase(name);
+      const c = await api.createCase(name, kind);
       set((s) => ({ cases: [c, ...s.cases], docs: { ...s.docs, [c.id]: [] }, messages: { ...s.messages, [c.id]: [] } }));
       await actions.openCase(c.id);
     } catch (e) {
@@ -197,9 +255,11 @@ export const actions = {
 
   async deleteCase(id: string) {
     try {
+      const kind = state.cases.find((c) => c.id === id)?.kind ?? "individual";
       await api.deleteCase(id);
       const cases = state.cases.filter((c) => c.id !== id);
-      set({ cases, activeCaseId: state.activeCaseId === id ? (cases[0]?.id ?? null) : state.activeCaseId });
+      const next = cases.find((c) => c.kind === kind)?.id ?? null;
+      set((s) => ({ cases, activeByKind: { ...s.activeByKind, [kind]: next }, activeCaseId: s.activeCaseId === id ? next : s.activeCaseId }));
       if (state.activeCaseId) void actions.openCase(state.activeCaseId);
       toast.success("Caso eliminado. Su ticket de auditoría se conserva.");
     } catch (e) {
@@ -340,11 +400,24 @@ export const actions = {
 
   async createFolder(name: string) {
     try {
-      await api.createFolder(name);
+      const r = await api.createFolder(name);
+      if (r.approval === "pendiente") toast.success("Carpeta propuesta. Queda pendiente de aprobación de un administrador.");
     } catch (e) {
       fail(e);
     }
     await actions.loadFolders();
+  },
+
+  /** Deja la sala grupal (miembro) o refresca tras cambios de miembros. */
+  async leaveCase(id: string, userId: string) {
+    try {
+      await api.removeMember(id, userId);
+      toast.success("Saliste del chat grupal.");
+      await actions.loadCases();
+      actions.enterView("grupal");
+    } catch (e) {
+      fail(e);
+    }
   },
 
   async deleteFolder(id: string) {
@@ -359,7 +432,8 @@ export const actions = {
   async addFolderFiles(folderId: string, files: File[]) {
     if (!files.length) return;
     try {
-      await api.uploadFolderDocuments(folderId, files);
+      const r = await api.uploadFolderDocuments(folderId, files);
+      if (r.approval === "pendiente") toast.success("Documento(s) enviados. Quedan pendientes de aprobación.");
     } catch (e) {
       fail(e);
     }
@@ -368,7 +442,8 @@ export const actions = {
 
   async addFolderLink(folderId: string, url: string) {
     try {
-      await api.addFolderLink(folderId, url);
+      const r = await api.addFolderLink(folderId, url);
+      if (r.approval === "pendiente") toast.success("Enlace enviado. Queda pendiente de aprobación.");
     } catch (e) {
       fail(e);
     }
@@ -395,8 +470,8 @@ export const actions = {
 
   async createRelation(data: { source_folder_id: string; target_folder_id: string; relation_type: string; criterion: string }) {
     try {
-      await api.createRelation(data);
-      toast.success("Relación creada");
+      const r = await api.createRelation(data);
+      toast.success(r.approval === "pendiente" ? "Relación propuesta. Queda pendiente de aprobación." : "Relación creada");
     } catch (e) {
       fail(e);
     }

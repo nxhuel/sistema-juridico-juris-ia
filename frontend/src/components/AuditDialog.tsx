@@ -25,6 +25,9 @@ const ACTION_LABEL: Record<string, string> = {
   consulta: "Consulta",
   respuesta: "Respuesta de IA",
   respuesta_fallida: "Respuesta fallida",
+  invitar_miembro: "Miembro invitado",
+  quitar_miembro: "Miembro quitado",
+  salir_del_caso: "Miembro salió",
   reprocesar: "Reprocesar documento",
 };
 
@@ -111,9 +114,14 @@ export function AuditDialog({ caseId, ticket }: { caseId: string; ticket: string
           </p>
         )}
         <div className="flex justify-stretch sm:justify-end">
-          <a href={api.auditExportUrl(caseId)} className="w-full sm:w-auto justify-center inline-flex items-center rounded-md bg-[var(--navy)] px-4 py-2 text-sm font-semibold text-white">
+          <button
+            onClick={() =>
+              api.downloadTicket(caseId, `ticket-${ticket}.json`).catch((e) => setError(e instanceof Error ? e.message : "No se pudo descargar"))
+            }
+            className="w-full sm:w-auto justify-center inline-flex items-center rounded-md bg-[var(--navy)] px-4 py-2 text-sm font-semibold text-white"
+          >
             Descargar ticket (JSON)
-          </a>
+          </button>
         </div>
       </DialogContent>
     </Dialog>

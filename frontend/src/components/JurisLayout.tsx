@@ -1,6 +1,9 @@
-import { Link, useRouterState } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
-import { getUser, setUser } from "@/lib/api";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useEffect, type ReactNode } from "react";
+import { toast } from "sonner";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { api } from "@/lib/api";
+import { getSession, ROLE_LABEL, setSession, useSession } from "@/lib/session";
 
 // Novedades estaticas de ejemplo. Integracion futura: API del Boletin Oficial / InfoLEG.
 const novedades = [
@@ -9,10 +12,19 @@ const novedades = [
   "Acordada CSJN 14/2024 — Implementación del expediente digital en fuero laboral nacional.",
 ];
 
-export function JurisLayout({ children }: { children: ReactNode }) {
+export function JurisLayout({ children, scroll = false }: { children: ReactNode; scroll?: boolean }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const isKb = pathname.startsWith("/base-conocimiento");
+  const session = useSession();
+  const navigate = useNavigate();
+  const role = session?.user.role;
+  const isKb = scroll;
   const loop = [...novedades, ...novedades];
+
+  // Sin sesion no se muestra nada: se manda a ingresar
+  useEffect(() => {
+    if (!session) void navigate({ to: "/ingresar" });
+  }, [session, navigate]);
+  if (!session) return null;
 
   return (
     <div className={`${isKb ? "min-h-[100dvh]" : "h-[100dvh] overflow-hidden"} flex flex-col bg-white`}>
@@ -44,11 +56,19 @@ export function JurisLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="contents sm:flex sm:items-end sm:gap-10">
-            <nav className="order-3 w-full sm:order-none sm:w-auto flex items-end gap-6 sm:gap-10">
-              <NavLink to="/" active={!isKb}>Consultas</NavLink>
-              <NavLink to="/base-conocimiento" active={isKb}>Base de Conocimiento</NavLink>
+            <nav className="order-3 w-full sm:order-none sm:w-auto flex items-end gap-4 sm:gap-5 lg:gap-8">
+              <NavLink to="/" active={pathname === "/"} short="Individual">Chat individual</NavLink>
+              <NavLink to="/grupos" active={pathname.startsWith("/grupos")} short="Grupal">Chat grupal</NavLink>
+              <NavLink to="/base-conocimiento" active={pathname.startsWith("/base-conocimiento")} short="Base legal">
+                Base de Conocimiento
+              </NavLink>
+              {role === "admin" && (
+                <NavLink to="/admin" active={pathname.startsWith("/admin")} short="Admin">
+                  Administrar sistema
+                </NavLink>
+              )}
             </nav>
-            <UserField />
+            <UserMenu />
           </div>
         </div>
       </header>
@@ -58,32 +78,72 @@ export function JurisLayout({ children }: { children: ReactNode }) {
   );
 }
 
-/** Nombre de quien opera: viaja en el header X-Usuario y queda en la auditoria. */
-function UserField() {
-  const [name, setName] = useState("");
-  useEffect(() => setName(getUser()), []);
+/** Usuario actual: datos, crear cuenta (invitados) y cerrar sesion. */
+function UserMenu() {
+  const session = useSession();
+  const navigate = useNavigate();
+  if (!session) return null;
+  const u = session.user;
+
+  const logout = async (all = false) => {
+    try {
+      if (all) await api.logoutAll();
+      else await api.logout(getSession()?.refresh_token ?? "");
+    } catch {
+      /* se cierra igual del lado del navegador */
+    }
+    setSession(null);
+    if (all) toast.success("Se cerraron las sesiones en todos los equipos.");
+    void navigate({ to: "/ingresar" });
+  };
+
   return (
-    <label className="sm:pb-3 flex items-center gap-2 text-xs text-[var(--navy)]" style={{ fontFamily: "var(--font-sans)" }}>
-      <span className="hidden sm:inline font-semibold">Usuario</span>
-      <input
-        value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-          setUser(e.target.value.trim());
-        }}
-        placeholder="Su nombre (auditoría)"
-        className={`w-36 sm:w-44 px-2 py-1 border rounded-md text-xs focus:outline-none focus:border-[var(--celeste)] ${
-          name.trim() ? "border-[var(--border)]" : "border-[var(--gold)]"
-        }`}
-      />
-    </label>
+    <Popover>
+      <PopoverTrigger asChild>
+        <button className="sm:pb-3 flex items-center gap-2 text-xs text-[var(--navy)] text-left" style={{ fontFamily: "var(--font-sans)" }}>
+          <span className="w-7 h-7 rounded-full bg-[var(--navy)] text-white flex items-center justify-center font-semibold shrink-0">
+            {u.name.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="hidden md:flex flex-col leading-tight">
+            <span className="font-semibold max-w-40 truncate">{u.name}</span>
+            <span className="text-[10px] text-[var(--muted-foreground)]">{ROLE_LABEL[u.role]}</span>
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 p-3 text-sm">
+        <div className="font-semibold text-[var(--navy)] truncate">{u.name}</div>
+        <div className="text-xs text-[var(--muted-foreground)] truncate">{u.email ?? "Sin cuenta"} · {ROLE_LABEL[u.role]}</div>
+        <div className="mt-3 pt-3 border-t border-[var(--border)] flex flex-col items-start gap-2">
+          {u.role === "guest" ? (
+            <>
+              <Link to="/ingresar" search={{ modo: "registro" }} className="text-[var(--navy)] underline">
+                Crear cuenta y conservar mis chats
+              </Link>
+              <button onClick={() => logout()} className="text-red-600 hover:underline">
+                Salir (se pierde el acceso a sus chats)
+              </button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => logout()} className="text-[var(--navy)] hover:underline">
+                Cerrar sesión
+              </button>
+              <button onClick={() => logout(true)} className="text-xs text-red-600 hover:underline">
+                Cerrar sesión en todos los equipos
+              </button>
+            </>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
-function NavLink({ to, active, children }: { to: string; active: boolean; children: ReactNode }) {
+function NavLink({ to, active, children, short }: { to: string; active: boolean; children: ReactNode; short: string }) {
   return (
-    <Link to={to} className="pb-3 text-sm sm:text-[15px] font-medium text-[var(--navy)] relative whitespace-nowrap" style={{ fontFamily: "var(--font-sans)" }}>
-      {children}
+    <Link to={to} className="pb-3 text-sm lg:text-[15px] font-medium text-[var(--navy)] relative whitespace-nowrap" style={{ fontFamily: "var(--font-sans)" }}>
+      <span className="lg:hidden">{short}</span>
+      <span className="hidden lg:inline">{children}</span>
       {active && <span className="absolute left-0 right-0 -bottom-[7px] h-[4px] bg-[var(--gold)]" />}
     </Link>
   );

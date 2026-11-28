@@ -16,7 +16,8 @@ eligible AS (
     WHERE c.active AND d.deleted_at IS NULL AND d.status = 'listo'
       AND (
             (d.scope = 'case' AND d.case_id = %(case_id)s AND d.id = ANY(%(doc_ids)s::uuid[]))
-         OR (d.scope = 'kb' AND f.deleted_at IS NULL AND d.folder_id = ANY(%(folder_ids)s::uuid[]))
+         OR (d.scope = 'kb' AND f.deleted_at IS NULL AND f.approval = 'aprobado' AND d.approval = 'aprobado'
+             AND d.folder_id = ANY(%(folder_ids)s::uuid[]))
       )
 ),
 by_vec AS (

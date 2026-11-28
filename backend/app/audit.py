@@ -17,10 +17,11 @@ def log_event(
     entity_id: Any = None,
     case_id: Any = None,
     payload: dict | None = None,
+    actor_id: Any = None,
 ) -> None:
     sql = """
-        INSERT INTO audit_events (case_id, entity, entity_id, action, actor, payload)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO audit_events (case_id, entity, entity_id, action, actor, payload, actor_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
     """
     params = (
         str(case_id) if case_id else None,
@@ -29,6 +30,7 @@ def log_event(
         action,
         actor,
         jsonb(payload or {}),
+        str(actor_id) if actor_id else None,
     )
     if conn is not None:
         conn.execute(sql, params)
