@@ -1,0 +1,54 @@
+# Levantar todo:  docker-compose up --build -d
+# Frontend: http://localhost:8080   |   API: http://localhost:8000/docs
+#
+# La base de datos es TU contenedor PostgreSQL existente (base_de_datos / db_postgres).
+# El backend se conecta via host.docker.internal con los datos de .env.
+# Si tu Postgres no tiene pgvector, ver README (opcion "db-local").
+
+services:
+  backend:
+    build: ./backend
+    container_name: jurisia-backend
+    env_file: .env
+    environment:
+      UPLOAD_DIR: /data/uploads
+      EMBEDDING_CACHE_DIR: /models
+    ports:
+      - "8000:8000"
+    volumes:
+      - jurisia_uploads:/data/uploads
+      - jurisia_models:/models
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: jurisia-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Opcional: PostgreSQL 16 con pgvector ya instalado.
+  # Solo se levanta con:  docker-compose --profile db-local up --build -d
+  # (y en .env: DB_HOST=postgres, DB_PORT=5432)
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: jurisia-postgres
+    profiles: ["db-local"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-dev_postgres}
+      POSTGRES_USER: ${DB_USER:-postgres_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres_pass_2024}
+    ports:
+      - "5433:5432"
+    volumes:
+      - jurisia_pg:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  jurisia_uploads:
+  jurisia_models:
+  jurisia_pg:

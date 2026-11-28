@@ -1,0 +1,59 @@
+"""Configuracion central. Todo se lee de variables de entorno (ver .env.example)."""
+import os
+import re
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def _list(name: str) -> list[str]:
+    return [x.strip() for x in _env(name).split(",") if x.strip()]
+
+
+class Settings:
+    # --- PostgreSQL -----------------------------------------------------------
+    db_host = _env("DB_HOST", "localhost")
+    db_port = int(_env("DB_PORT", "5432"))
+    db_name = _env("DB_NAME", "dev_postgres")
+    db_user = _env("DB_USER", "postgres_admin")
+    db_password = _env("DB_PASSWORD", "")
+    db_schema = _env("DB_SCHEMA", "jurisia")
+    db_pool_min = int(_env("DB_POOL_MIN", "1"))
+    db_pool_max = int(_env("DB_POOL_MAX", "10"))
+
+    # --- OpenRouter -----------------------------------------------------------
+    openrouter_api_key = _env("OPENROUTER_API_KEY")
+    openrouter_base_url = _env("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    openrouter_app_url = _env("OPENROUTER_APP_URL", "http://localhost:8080")
+    openrouter_app_name = _env("OPENROUTER_APP_NAME", "JurisIA")
+    # Modelos a intentar primero (en ese orden). Deben ser gratuitos o se ignoran.
+    openrouter_preferred = _list("OPENROUTER_PREFERRED_MODELS")
+    # Modelos a excluir (ids exactos o prefijos terminados en *)
+    openrouter_excluded = _list("OPENROUTER_EXCLUDED_MODELS")
+    models_refresh_hours = float(_env("OPENROUTER_MODELS_REFRESH_HOURS", "6"))
+    llm_timeout_s = float(_env("LLM_TIMEOUT_SECONDS", "90"))
+    llm_max_attempts = int(_env("LLM_MAX_ATTEMPTS", "8"))
+    llm_temperature = float(_env("LLM_TEMPERATURE", "0"))
+
+    # --- Embeddings (locales, gratis, dentro del contenedor) -----------------
+    embedding_model = _env("EMBEDDING_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+    embedding_dim = 384  # fijo: coincide con la columna vector(384) de chunks
+    embedding_cache_dir = _env("EMBEDDING_CACHE_DIR", "/models")
+
+    # --- Archivos -------------------------------------------------------------
+    upload_dir = _env("UPLOAD_DIR", "/data/uploads")
+    max_upload_mb = int(_env("MAX_UPLOAD_MB", "40"))
+
+    # --- Recuperacion ---------------------------------------------------------
+    top_k_case = int(_env("TOP_K_CASE", "6"))
+    top_k_kb = int(_env("TOP_K_KB", "8"))
+    top_k_relation = int(_env("TOP_K_RELATION", "5"))
+
+    cors_origins = _list("CORS_ORIGINS") or ["http://localhost:8080", "http://localhost:5173"]
+
+
+settings = Settings()
+
+if not re.fullmatch(r"[a-z_][a-z0-9_]*", settings.db_schema):
+    raise RuntimeError("DB_SCHEMA invalido: solo minusculas, numeros y _")
