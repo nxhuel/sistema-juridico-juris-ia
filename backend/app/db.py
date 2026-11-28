@@ -26,6 +26,12 @@ _pool: ConnectionPool | None = None
 def conninfo() -> str:
     from psycopg.conninfo import make_conninfo
 
+    if settings.database_url:
+        return make_conninfo(
+            settings.database_url,
+            application_name="jurisia-backend",
+            options=f"-c search_path={settings.db_schema},public",
+        )
     return make_conninfo(
         host=settings.db_host,
         port=settings.db_port,

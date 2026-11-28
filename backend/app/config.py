@@ -16,6 +16,16 @@ ON_VERCEL = bool(os.getenv("VERCEL"))  # Vercel define VERCEL=1
 
 class Settings:
     # --- PostgreSQL -----------------------------------------------------------
+    # URL completa (la cargan automaticamente Neon/Supabase al vincularse en Vercel).
+    # Se prefiere la conexion directa (sin pooler): migraciones y locks lo necesitan.
+    database_url = next(
+        (
+            os.getenv(k).strip()
+            for k in ("DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING", "DATABASE_URL", "POSTGRES_URL")
+            if os.getenv(k, "").strip()
+        ),
+        "",
+    )
     db_host = _env("DB_HOST", "localhost")
     db_port = int(_env("DB_PORT", "5432"))
     db_name = _env("DB_NAME", "dev_postgres")
