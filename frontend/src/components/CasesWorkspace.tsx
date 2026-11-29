@@ -156,7 +156,7 @@ export function CasesWorkspace({ kind }: { kind: CaseKind }) {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (confirm("¿Eliminar este caso? El ticket de auditoría se conserva en la base de datos."))
+                          if (confirm("¿Eliminar este caso? El caso de auditoría se conserva en la base de datos."))
                             void actions.deleteCase(c.id);
                         }}
                         className="text-[11px] text-red-600 hover:underline shrink-0"
@@ -337,7 +337,7 @@ function ChatView({ caseId }: { caseId: string }) {
             {c.name}
           </h2>
           <p className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-            Ticket {ticketLabel(c.ticket_number)}
+            Caso {ticketLabel(c.ticket_number)}
             <span className="hidden sm:inline"> · creado por {c.created_by} el {fmtDateTime(c.created_at)}</span> ·{" "}
             {closed ? "Cerrado" : "Abierto"}
           </p>
@@ -383,7 +383,7 @@ function ChatView({ caseId }: { caseId: string }) {
                 send();
               }
             }}
-            placeholder={closed ? "El ticket está cerrado. Reábralo para seguir consultando." : "Escriba su consulta legal aquí..."}
+            placeholder={closed ? "El caso está cerrado. Reábralo para seguir consultando." : "Escriba su consulta legal aquí..."}
             className="flex-1 px-4 py-3 border border-[var(--border)] rounded-md text-sm bg-white resize-none focus:outline-none focus:border-[var(--celeste)] disabled:bg-[var(--surface)]"
           />
           <Button disabled={!canSend} onClick={send} className="h-auto sm:min-w-28 px-4 sm:px-6">
@@ -392,7 +392,7 @@ function ChatView({ caseId }: { caseId: string }) {
         </div>
         <p className="hidden sm:block text-xs text-[var(--muted-foreground)] mt-2">
           JurisIA responde basándose únicamente en los {selectedCount} documento(s) marcado(s) del caso y en {folderCount} carpeta(s) de
-          normativa. Toda consulta queda registrada en el ticket.
+          normativa. Toda consulta queda registrada en el caso.
         </p>
       </div>
     </div>

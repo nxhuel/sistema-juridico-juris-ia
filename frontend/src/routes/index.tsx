@@ -262,7 +262,7 @@ function Landing() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8">
           <Benefit title="Menos tiempo buscando" text="Llegue al artículo pertinente en segundos en lugar de recorrer códigos completos." />
           <Benefit title="Fuentes verificables" text="Cada afirmación lleva su etiqueta de fuente y el extracto, para que lo controle antes de usarlo." />
-          <Benefit title="Respaldo documental" text="El ticket guarda la consulta, las fuentes y la respuesta, con fecha, autor y huella digital." />
+          <Benefit title="Respaldo documental" text="El caso guarda la consulta, las fuentes y la respuesta, con fecha, autor y huella digital." />
           <Benefit title="Base legal del estudio" text="Una biblioteca común que crece con las propuestas del equipo y la revisión de un administrador." />
         </div>
       </Section>
@@ -546,7 +546,7 @@ function TicketPreview() {
     <div className="rounded-xl border border-[var(--border)] bg-white shadow-sm overflow-hidden">
       <div className="px-4 py-3 bg-[var(--surface)] border-b border-[var(--border)] flex items-center justify-between">
         <p className="text-sm font-bold text-[var(--navy)]" style={serif}>
-          Ticket JUR-000128 — auditoría
+          Caso JUR-000128 — auditoría
         </p>
         <span className="text-[10px] font-semibold text-[var(--navy)] bg-[var(--gold)]/25 rounded px-2 py-0.5">Ejemplo</span>
       </div>
